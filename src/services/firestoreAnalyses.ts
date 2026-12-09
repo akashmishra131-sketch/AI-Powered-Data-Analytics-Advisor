@@ -4,10 +4,10 @@ import {
   collection,
   deleteDoc,
   doc,
-  getDoc,
   getDocs,
   limit,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -69,10 +69,12 @@ function deserializeProfileFromFirestore(raw: Record<string, unknown>): DatasetP
 
   const cols = corrRaw.columns ?? [];
   const n = cols.length;
-  let matrix: number[][] = [];
+  const matrix: number[][] = [];
 
   if (Array.isArray(corrRaw.matrix)) {
-    matrix = corrRaw.matrix;
+    for (const row of corrRaw.matrix) {
+      matrix.push(row);
+    }
   } else if (Array.isArray(corrRaw.matrixFlat) && n > 0) {
     for (let i = 0; i < n; i++) {
       matrix.push(corrRaw.matrixFlat.slice(i * n, (i + 1) * n));
@@ -89,44 +91,62 @@ function deserializeProfileFromFirestore(raw: Record<string, unknown>): DatasetP
   };
 }
 
-export async function ensureUserProfile(user: User): Promise<void> {
-  const path = `users/${user.uid}`;
-  const ref = doc(db, 'users', user.uid);
-  const displayName = (user.displayName || user.email || 'Analytics User').trim().slice(0, 120);
-  const photoURL =
-    user.photoURL && user.photoURL.length <= 512 ? user.photoURL : undefined;
+const inFlightProfileSyncs = new Map<string, Promise<void>>();
 
-  try {
-    const snap = await getDoc(ref);
-    if (!snap.exists()) {
-      const payload: Record<string, unknown> = {
-        uid: user.uid,
-        displayName,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      };
-      if (photoURL) {
-        payload.photoURL = photoURL;
-      }
-      await setDoc(ref, payload);
-    } else {
-      const data = snap.data();
-      const needsUpdate =
-        data.displayName !== displayName || (photoURL && data.photoURL !== photoURL);
-      if (needsUpdate) {
-        const updates: Record<string, unknown> = {
-          displayName,
-          updatedAt: serverTimestamp(),
-        };
-        if (photoURL) {
-          updates.photoURL = photoURL;
-        }
-        await updateDoc(ref, updates);
-      }
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+export async function ensureUserProfile(user: User): Promise<void> {
+  const existingPromise = inFlightProfileSyncs.get(user.uid);
+  if (existingPromise) {
+    return existingPromise;
   }
+
+  const syncPromise = (async () => {
+    const path = `users/${user.uid}`;
+    const ref = doc(db, 'users', user.uid);
+    const displayName = (user.displayName || user.email || 'Analytics User').trim().slice(0, 120);
+    const photoURL =
+      user.photoURL && user.photoURL.trim().length > 0 && user.photoURL.trim().length <= 512
+        ? user.photoURL.trim()
+        : undefined;
+
+    try {
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists()) {
+          const payload: Record<string, unknown> = {
+            uid: user.uid,
+            displayName,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          };
+          if (photoURL) {
+            payload.photoURL = photoURL;
+          }
+          tx.set(ref, payload);
+        } else {
+          const data = snap.data();
+          const needsUpdate =
+            data.displayName !== displayName || (photoURL && data.photoURL !== photoURL);
+          if (needsUpdate) {
+            const updates: Record<string, unknown> = {
+              displayName,
+              updatedAt: serverTimestamp(),
+            };
+            if (photoURL) {
+              updates.photoURL = photoURL;
+            }
+            tx.update(ref, updates);
+          }
+        }
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, path);
+    } finally {
+      inFlightProfileSyncs.delete(user.uid);
+    }
+  })();
+
+  inFlightProfileSyncs.set(user.uid, syncPromise);
+  return syncPromise;
 }
 
 export async function saveAnalysisToFirestore(

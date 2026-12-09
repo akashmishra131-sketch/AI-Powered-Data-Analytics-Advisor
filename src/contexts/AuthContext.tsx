@@ -65,9 +65,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } else if (code === 'auth/popup-blocked') {
         setAuthError('Sign-in popup was blocked by your browser. Please allow popups and try again.');
       } else {
-        setAuthError(
-          err instanceof Error ? err.message : 'Unable to complete Google Sign-In. Please try again.'
-        );
+        let msg =
+          err instanceof Error ? err.message : 'Unable to complete Google Sign-In. Please try again.';
+        try {
+          const parsed = JSON.parse(msg);
+          if (parsed && typeof parsed.error === 'string') {
+            msg = parsed.error;
+          }
+        } catch {
+          // Keep original message
+        }
+        setAuthError(msg);
       }
       return null;
     } finally {
