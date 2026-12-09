@@ -1,0 +1,132 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user workspace record used as the relational owner anchor.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Authentication user UID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "User display name from Google profile."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "Optional avatar URL from Google profile."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when workspace was initialized."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest profile sync."
+        }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "SavedAnalysis": {
+      "title": "SavedAnalysis",
+      "description": "Persisted dataset profile summary, 20-row sample, and optional Gemini analytical recommendations.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the user who owns this saved analysis."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "User-facing title for the saved dataset analysis."
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Original uploaded file name."
+        },
+        "sheetName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional worksheet name for Excel workbooks."
+        },
+        "domainGuess": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "AI-inferred dataset domain label if recommendations were generated."
+        },
+        "rowCount": {
+          "type": "integer",
+          "description": "Total number of rows in the profiled dataset."
+        },
+        "columnCount": {
+          "type": "integer",
+          "description": "Total number of columns in the profiled dataset."
+        },
+        "completenessPct": {
+          "type": "number",
+          "description": "Overall cell completeness percentage (0 to 100)."
+        },
+        "hasRecommendations": {
+          "type": "boolean",
+          "description": "Whether structured Gemini AI recommendations are attached."
+        },
+        "profile": {
+          "type": "object",
+          "description": "Computed DatasetProfile summary including column stats, correlations, and up to 20 sample rows."
+        },
+        "recommendations": {
+          "type": "object",
+          "description": "Structured AIRecommendations returned by Gemini."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when analysis was saved."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update."
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "fileName",
+        "rowCount",
+        "columnCount",
+        "completenessPct",
+        "hasRecommendations",
+        "profile",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user workspace root document."
+    },
+    "/users/{userId}/analyses/{analysisId}": {
+      "schema": { "$ref": "#/entities/SavedAnalysis" },
+      "description": "Saved dataset profiles and AI recommendations owned by the user."
+    }
+  }
+}
